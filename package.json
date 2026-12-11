@@ -1,0 +1,48 @@
+{
+  "name": "@pcc-258/middleware-opendesign-shape",
+  "version": "0.1.0",
+  "description": "Repair the request shapes Open Design's upstream refuses with a bodyless 400, as magpie gateway middleware",
+  "type": "module",
+  "main": "./opendesign-shape.middleware.js",
+  "exports": {
+    ".": "./opendesign-shape.middleware.js"
+  },
+  "files": [
+    "opendesign-shape.middleware.js",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-middleware",
+    "opendesign",
+    "amr-link",
+    "llm-gateway",
+    "json-schema"
+  ],
+  "license": "MIT",
+  "author": "pcc-258",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pcc-258/magpie-middleware-opendesign-shape.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pcc-258/magpie-middleware-opendesign-shape/issues"
+  },
+  "homepage": "https://github.com/pcc-258/magpie-middleware-opendesign-shape#readme",
+  "magpie": {
+    "middleware": "./opendesign-shape.middleware.js",
+    "options": {
+      "providers": ["opendesign"],
+      "lowerTypeWords": true,
+      "objectTopLevel": true,
+      "uniqueToolNames": true,
+      "jsonObjectToJsonSchema": true,
+      "fillEmptyContent": true
+    }
+  }
+}
