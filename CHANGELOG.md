@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-11
+
+### Added
+
+- A remote image — anything that is not a `data:` URI, in either API's spelling
+  (`{type:"image_url", image_url:{url}}`, `{type:"input_image", image_url:"…"}`,
+  or a bare `url`) — is replaced by a line of text naming what was dropped, instead
+  of failing the whole turn.
+
+  Measured against `amr-link` on both `/v1/chat/completions` and `/v1/responses`:
+  a `data:` URI image answers 200, while a remote `https://` image, an image part
+  with no URL, or `image_url` given as a bare string all come back as the bodyless
+  `400 upstream_error`. A drawing agent that replays screenshots therefore fails
+  every turn that carries one. The replacement keeps the rest of the turn running
+  and says why the picture is gone. Turn it off with `remoteImageAsText: false`.
+
 ## [0.1.1] - 2026-12-11
 
 ### Fixed
@@ -40,6 +56,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Test suite (20 cases) covering each repaired shape, provider isolation,
   every switch, and idempotence.
 
-[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/releases/tag/v0.1.0

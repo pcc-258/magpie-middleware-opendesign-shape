@@ -61,6 +61,7 @@ magpie plugin options opendesign-shape '{"providers": ["opendesign"], "fillEmpty
 | `uniqueToolNames` | `true` | Drop tools that repeat a name already taken, and tools with no name. |
 | `jsonObjectToJsonSchema` | `true` | Rewrite `response_format: json_object` as the equivalent `json_schema`. |
 | `fillEmptyContent` | `true` | Give a message with no text a single space. A tool's answer is never touched. |
+| `remoteImageAsText` | `true` | Replace an image the upstream cannot take (anything but a `data:` URI) with a line of text, instead of failing the whole turn. |
 
 Each switch is independent; turning one off leaves the others working.
 

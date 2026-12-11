@@ -8,6 +8,8 @@ import {
   objectTopLevel,
   onProvider,
   optionsOf,
+  imageUrlOf,
+  remoteImageAsText,
   repairTools,
   targets,
 } from "../opendesign-shape.middleware.js"
@@ -173,4 +175,57 @@ test("a body that cannot be read is sent as it came", () => {
   assert.equal(onProvider(null, CTX), undefined)
   assert.equal(onProvider("not an object", CTX), undefined)
   assert.equal(onProvider([], CTX), undefined)
+})
+
+test("an image part's URL is read in either API's spelling", () => {
+  assert.equal(imageUrlOf({ type: "image_url", image_url: { url: "https://x/a.png" } }), "https://x/a.png")
+  assert.equal(imageUrlOf({ type: "input_image", image_url: "data:image/png;base64,AA" }), "data:image/png;base64,AA")
+  assert.equal(imageUrlOf({ type: "image_url", url: "https://x/a.png" }), "https://x/a.png")
+  assert.equal(imageUrlOf({ type: "image_url", image_url: "https://x/a.png" }), "https://x/a.png")
+  assert.equal(imageUrlOf({ type: "text", text: "hi" }), null)
+  assert.equal(imageUrlOf({ type: "image_url" }), "")
+})
+
+test("a data: URI image is kept, since that is the form the upstream takes", () => {
+  assert.equal(remoteImageAsText({ type: "input_image", image_url: "data:image/png;base64,AA" }), null)
+  assert.equal(remoteImageAsText({ type: "image_url", image_url: { url: "data:image/png;base64,AA" } }), null)
+})
+
+test("an image the upstream cannot take becomes a line of text", () => {
+  const out = remoteImageAsText({ type: "image_url", image_url: { url: "https://example.com/a.png" } })
+  assert.equal(out.type, "text")
+  assert.match(out.text, /omitted/)
+  assert.match(out.text, /example\.com/)
+  // the Responses spelling keeps its own text part type
+  const r = remoteImageAsText({ type: "input_image", image_url: "https://example.com/a.png" })
+  assert.equal(r.type, "input_text")
+  // a part with no URL at all is also refused upstream
+  assert.ok(remoteImageAsText({ type: "image_url" }))
+})
+
+test("a turn carrying a remote screenshot is repaired instead of failing whole", () => {
+  const body = {
+    model: "deepseek-v4.1-flash-eco",
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_text", text: "look at this" },
+          { type: "input_image", image_url: "https://chatgpt.com/shot.png" },
+        ],
+      },
+    ],
+  }
+  const fixed = onProvider(body, CTX)
+  assert.ok(fixed, "repaired")
+  const content = fixed.input[0].content
+  assert.equal(content[0].text, "look at this")
+  assert.equal(content[1].type, "input_text", "the image became text")
+  assert.match(content[1].text, /omitted/)
+})
+
+test("remoteImageAsText can be turned off", () => {
+  const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/a.png" } }] }] }
+  // turn the content repair off too: an image-only content would otherwise get a space
+  assert.equal(onProvider(body, { ...CTX, options: { remoteImageAsText: false, fillEmptyContent: false } }), undefined)
 })

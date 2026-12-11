@@ -42,6 +42,11 @@ const DEFAULTS = {
   uniqueToolNames: true,
   jsonObjectToJsonSchema: true,
   fillEmptyContent: true,
+
+  // The upstream takes an image only as a `data:` URI. Everything else it
+  // refuses, and refuses the whole turn with it. Replacing such a part with a
+  // line of text keeps the rest of the turn running.
+  remoteImageAsText: true,
 }
 
 function isPlainObject(v) {
@@ -219,6 +224,49 @@ export function repairTools(tools, opts) {
   return { tools: changed ? out : tools, changed: changed, dropped: dropped }
 }
 
+/**
+ * An image part's URL, in either API's spelling: the chat shape
+ * (`{type:"image_url", image_url:{url}}`), the Responses shape
+ * (`{type:"input_image", image_url:"…"}`), or a bare `url`. `null` means the
+ * part is not an image; an empty string means it is one without a usable URL.
+ */
+export function imageUrlOf(part) {
+  if (!isPlainObject(part)) return null
+  const t = part.type
+  if (t !== "image_url" && t !== "input_image" && t !== "image") return null
+  const iu = part.image_url
+  if (typeof iu === "string") return iu
+  if (isPlainObject(iu) && typeof iu.url === "string") return iu.url
+  if (typeof part.url === "string") return part.url
+  return ""
+}
+
+export function hostOf(url) {
+  const m = /^https?:\/\/([^\/?#]+)/i.exec(url || "")
+  return m ? m[1] : ""
+}
+
+/**
+ * A text part to put in place of an image the upstream will not take, or `null`
+ * to keep the part as it is.
+ *
+ * The upstream takes an image only as a `data:` URI. Every other form it
+ * refuses, and refuses the whole turn with it, naming nothing — so a turn
+ * carrying a remote screenshot fails with the same bodyless 400 as a malformed
+ * tool. A line of text says what was dropped and lets the rest of the turn run.
+ */
+export function remoteImageAsText(part) {
+  const url = imageUrlOf(part)
+  if (url === null) return null
+  if (/^data:/i.test(url)) return null // the one form it does take
+  const host = hostOf(url)
+  const what = host ? "a remote URL (" + host + ")" : "a part with no usable URL"
+  return {
+    type: part.type === "input_image" ? "input_text" : "text",
+    text: "[image omitted: this upstream takes an image only as a data: URI; this one was " + what + "]",
+  }
+}
+
 /** `{"type":"json_object"}` as the equivalent `json_schema`, which amr-link takes. */
 export function jsonObjectToJsonSchema(rf) {
   if (!isPlainObject(rf) || rf.type !== "json_object") return null
@@ -276,6 +324,32 @@ export function onProvider(body, ctx) {
       if (schema) {
         body.response_format = schema
         changed = true
+      }
+    }
+
+    if (opts.remoteImageAsText !== false) {
+      let dropped = 0
+      const lists = [body.messages, body.input]
+      for (let j = 0; j < lists.length; j++) {
+        const list = lists[j]
+        if (!Array.isArray(list)) continue
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i]
+          if (!isPlainObject(m) || !Array.isArray(m.content)) continue
+          for (let k = 0; k < m.content.length; k++) {
+            const rep = remoteImageAsText(m.content[k])
+            if (rep) {
+              m.content[k] = rep
+              dropped++
+              changed = true
+            }
+          }
+        }
+      }
+      if (dropped > 0 && typeof console !== "undefined" && console.log) {
+        console.log(
+          "opendesign-shape: " + dropped + " image part(s) replaced with text — this upstream takes a `data:` URI only",
+        )
       }
     }
 
