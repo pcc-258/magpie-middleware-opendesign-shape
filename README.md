@@ -29,19 +29,19 @@ magpie plugin off /path/to/opendesign-shape.middleware.js
 
 ## What it repairs
 
-Measured against `amr-link`. Only a tool's **top level** is strict; nested schemas are accepted as they come.
+Measured against `amr-link`. An upper-case `type` is refused at **any depth**, not only at a tool's top level; the rest of the strictness is about a tool's top level.
 
 | Request shape | Refused as | Repaired to |
 | --- | --- | --- |
-| `type` not in lower case (`"OBJECT"`, `"STRING"`, at any depth) | 400 `upstream_error` | the same words, lower-cased |
+| `type` not in lower case (`"OBJECT"`, `"STRING"`), **at any depth** | 400 `upstream_error` | the same words, lower-cased |
 | a tool schema whose top level is not `{"type":"object"}`: `"string"`, `{"type":["string","null"]}`, `oneOf`/`anyOf`, `"array"`, or `properties` with no `type` | 400 `upstream_error` | `{"type":"object","properties":{…}}`, keeping the properties that were there |
-| a tool with no `parameters` / `parameters: null` / `parameters: {}` | 400 `upstream_error` *(see note)* | `{"type":"object","properties":{}}` |
+| a tool with no `parameters` / `parameters: null` / `parameters: {}` | 400 at the time of writing, accepted since | `{"type":"object","properties":{}}` |
 | two tools sharing a name | 400 `upstream_error` | the first tool keeps the name, later ones are dropped |
 | a tool with no name | 400 `upstream_error` | dropped |
 | `response_format: {"type":"json_object"}` | 400 `upstream_error` | the equivalent `json_schema`, which `amr-link` takes |
 | a message whose `content` holds no text at all (`[]`, `""`, only empty text parts) | 400 (with a code) | `content` gets a single space — a tool's own answer is left empty, since it may be |
 
-> **Note on missing `parameters`.** In testing on 2026-12-11 a tool without `parameters` was accepted by `amr-link`, so that row is kept as a safety net rather than a confirmed trigger. The others were each reproduced as a 400 and each confirmed fixed.
+> **Note on missing `parameters`.** Reproduced as a 400 when this middleware was written, and accepted by `amr-link` when re-measured on 2026-12-11 — the upstream widened it without a release note or changelog entry. The repair stays as a safety net in case that is walked back; it costs nothing on a body the upstream already takes.
 
 Every repair keeps the caller's meaning. A body that needs no repair is returned as `undefined`, which tells magpie to send the bytes exactly as they came — the upstream's prefix cache still hits, so this costs nothing on healthy traffic.
 

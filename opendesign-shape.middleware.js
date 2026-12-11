@@ -20,8 +20,9 @@
  *   - `response_format: {"type":"json_object"}`
  *   - a message whose content holds no text at all (an empty list or empty text)
  *
- * Nested levels are accepted, so only a tool's top level is strict. Lower-casing
- * every `type` is safe anyway and is what the upstream's own schema wants.
+ * An upper-case `type` is refused at ANY depth, not only at a tool's top level
+ * (verified 2026-12-11: a valid object schema whose nested property says "STRING"
+ * is still a 400), which is why the type words are lower-cased recursively.
  *
  * Every repair keeps references when nothing changed: a body that needs no
  * repair is returned as `undefined`, so magpie sends the bytes exactly as they

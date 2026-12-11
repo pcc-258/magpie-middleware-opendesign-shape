@@ -1,6 +1,6 @@
 {
   "name": "@pcc-258/middleware-opendesign-shape",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Repair the request shapes Open Design's upstream refuses with a bodyless 400, as magpie gateway middleware",
   "type": "module",
   "main": "./opendesign-shape.middleware.js",
@@ -37,7 +37,9 @@
   "magpie": {
     "middleware": "./opendesign-shape.middleware.js",
     "options": {
-      "providers": ["opendesign"],
+      "providers": [
+        "opendesign"
+      ],
       "lowerTypeWords": true,
       "objectTopLevel": true,
       "uniqueToolNames": true,

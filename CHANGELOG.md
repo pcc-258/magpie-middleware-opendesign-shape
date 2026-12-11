@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
+### Fixed
+
+- Documentation: an upper-case `type` is refused at **any depth**, not only at a
+  tool's top level. Re-measured against `amr-link`: a structurally valid object
+  schema whose nested property says `"STRING"` is still a 400. The recursive
+  lower-casing was already correct — only the description of it was wrong.
+
+### Changed
+
+- README and code comments now record that a tool with no `parameters`
+  (`null`, `{}`, or omitted) was reproduced as a 400 when this middleware was
+  written, and is accepted by `amr-link` as of 2026-12-11. The repair is kept as
+  a safety net in case the upstream walks that back.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
@@ -24,5 +40,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Test suite (20 cases) covering each repaired shape, provider isolation,
   every switch, and idempotence.
 
-[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/releases/tag/v0.1.0
