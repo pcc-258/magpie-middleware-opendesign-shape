@@ -4,6 +4,7 @@ import test from "node:test"
 import {
   fillEmptyContent,
   jsonObjectToJsonSchema,
+  canonicalImagePart,
   lowerTypeWords,
   objectTopLevel,
   onProvider,
@@ -255,4 +256,48 @@ test("a remote image in the string spelling becomes text, not an object", () => 
   assert.ok(fixed)
   assert.equal(fixed.messages[0].content[0].type, "text")
   assert.match(fixed.messages[0].content[0].text, /omitted/)
+})
+
+// --- 0.1.4: every image spelling lands on the one shape the upstream takes ---
+
+
+test("every image spelling becomes the one shape, and the picture is kept", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo="
+  const forms = [
+    { type: "image_url", image_url: png },
+    { type: "image_url", image_url: { url: png } },
+    { type: "input_image", image_url: png },
+    { type: "input_image", image_url: { url: png } },
+    { type: "image", image_url: png },
+    { type: "image", url: png },
+  ]
+  for (const part of forms) {
+    const out = canonicalImagePart(part)
+    assert.equal(out.type, "image_url", "type is canonicalised")
+    assert.deepEqual(out.image_url, { url: png }, "the same data: URI survives")
+  }
+})
+
+test("an image part that already qualifies is left as the same object", () => {
+  const part = { type: "image_url", image_url: { url: "data:image/png;base64,AA" }, detail: "low" }
+  assert.equal(canonicalImagePart(part), part, "no rewrite, so the prefix cache still hits")
+})
+
+test("a non-image part is left alone", () => {
+  const part = { type: "text", text: "hi" }
+  assert.equal(canonicalImagePart(part), part)
+})
+
+test("detail survives the canonical shaping", () => {
+  const out = canonicalImagePart({ type: "image_url", image_url: { url: "data:x", detail: "high" } })
+  assert.equal(out.image_url.detail, "high")
+})
+
+test("a chat body carrying an input_image is repaired end to end", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo="
+  const body = { messages: [{ role: "user", content: [{ type: "input_image", image_url: png }] }] }
+  const fixed = onProvider(body, CTX)
+  assert.ok(fixed, "repaired")
+  assert.equal(fixed.messages[0].content[0].type, "image_url")
+  assert.deepEqual(fixed.messages[0].content[0].image_url, { url: png })
 })

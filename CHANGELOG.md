@@ -6,6 +6,47 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-11
+
+### Fixed
+
+- **Every image spelling now lands on the one shape the upstream takes** — not
+  just `image_url` with a bare string:
+
+  | in | out |
+  |---|---|
+  | `{"type":"image_url","image_url":"data:…"}` | `{"type":"image_url","image_url":{"url":"data:…"}}` |
+  | `{"type":"input_image","image_url":"data:…"}` | the same, type included |
+  | `{"type":"image","image_url":"data:…"}` | the same |
+  | `{"type":"image","url":"data:…"}` | the same |
+
+  An image part that already qualifies is returned as the **same object**, so a
+  body that needed nothing stays byte-identical and the upstream's prefix cache
+  still hits. `detail` survives the reshaping.
+
+  Measured 2026-12-11 with a 512 px PNG through the gateway: the object form and
+  the string form both answer (`Red blue`), the string form only after this
+  repair; the Responses `input_image` spelling is accepted by amr-link, but a
+  chat body that carries one is repaired too, so no caller has to know which
+  spelling this upstream prefers.
+
+- **An image that is dropped now says which one.** The line of text carries the
+  URL it replaced (cut at 160 characters) instead of only the host, so the
+  caller can fetch it and resend the bytes as a `data:` URI.
+
+### Known limit
+
+- `remoteImageAsText` still drops a remote (http/https) image rather than
+  inlining it: the middleware host runs without `fetch` (`fetch` and
+  `AbortController` are both `undefined` there, measured 2026-12-11) and refuses
+  `node:` imports, so there is no way to pull the bytes in-process. Inline it
+  upstream of magpie, or send the image as a `data:` URI.
+
+### Added
+
+- `logShapes`: one log line per request that carried images, naming the part
+  types that came in. Off by default.
+
 ## [0.1.3] - 2026-12-11
 
 ### Fixed

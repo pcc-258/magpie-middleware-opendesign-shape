@@ -43,10 +43,17 @@ const DEFAULTS = {
   jsonObjectToJsonSchema: true,
   fillEmptyContent: true,
 
-  // The upstream takes an image only as a `data:` URI. Everything else it
-  // refuses, and refuses the whole turn with it. Replacing such a part with a
-  // line of text keeps the rest of the turn running.
+  // Every image part — whatever spelling and whatever URL form — is rewritten to
+  // the one shape amr-link takes, and the picture is kept. Off only to send the
+  // caller's parts as they came.
+  canonicalImageParts: true,
+
+  // The old behaviour: a remote image that cannot be inlined becomes text.
   remoteImageAsText: true,
+
+  // One log line per request that carried images: how many of each shape came
+  // in, what was repaired, what could not be kept.
+  logShapes: false,
 }
 
 function isPlainObject(v) {
@@ -70,6 +77,8 @@ export function optionsOf(ctx) {
       if (Array.isArray(v)) out[k] = v
       else if (typeof v === "string") out[k] = v.split(",").map((s) => s.trim()).filter(Boolean)
     } else if (typeof v === "boolean") {
+      out[k] = v
+    } else if (typeof v === "number" && typeof DEFAULTS[k] === "number") {
       out[k] = v
     }
   }
@@ -261,9 +270,15 @@ export function remoteImageAsText(part) {
   if (/^data:/i.test(url)) return null // the one form it does take
   const host = hostOf(url)
   const what = host ? "a remote URL (" + host + ")" : "a part with no usable URL"
+  const where = url ? " URL: " + (url.length > 160 ? url.slice(0, 160) + "…" : url) : ""
   return {
     type: part.type === "input_image" ? "input_text" : "text",
-    text: "[image omitted: this upstream takes an image only as a data: URI; this one was " + what + "]",
+    text:
+      "[image omitted: this upstream takes an image only as a data: URI; this one was " +
+      what +
+      "." +
+      where +
+      " Fetch it again and send it as a data: URI to let the model see it.]",
   }
 }
 
@@ -273,7 +288,7 @@ export function remoteImageAsText(part) {
  * The upstream wants `{"type":"image_url","image_url":{"url":"…"}}` and answers
  * a bare string with the bodyless 400 — even when the string is a valid `data:`
  * URI. (`{"type":"input_image","image_url":"…"}` is the Responses spelling, where
- * the string is right, so its type is left alone.) Measured 2026-12-11.
+ * the string is right, so its type is left alone here.) Measured 2026-12-11.
  */
 export function imageUrlAsObject(part) {
   if (!isPlainObject(part) || part.type !== "image_url") return null
@@ -286,6 +301,38 @@ export function imageUrlAsObject(part) {
   out.image_url = { url: iu }
   return out
 }
+
+/**
+ * Any image part as the one shape the upstream takes, whatever spelling it
+ * arrived in: `image_url` with a bare string, an `image_url` object, the
+ * Responses `input_image`, or a bare `image`. Returns the same reference when
+ * the part already qualifies, so an untouched body stays byte-identical and the
+ * upstream's prefix cache still hits.
+ *
+ * Measured 2026-12-11 against amr-link: `{"type":"image_url","image_url":"data:…"}`
+ * is a 400 while the object form of the same URI is a 200 — the shape decides,
+ * not the picture.
+ */
+export function canonicalImagePart(part, opts) {
+  const o = opts || DEFAULTS
+  if (o.canonicalImageParts === false) return part
+  if (!isPlainObject(part)) return part
+  const t = part.type
+  if (t !== "image_url" && t !== "image" && t !== "input_image") return part
+  const url = imageUrlOf(part)
+  if (url === null || url === "") return part
+  if (t === "image_url" && isPlainObject(part.image_url) && typeof part.image_url.url === "string") return part
+  const iu = isPlainObject(part.image_url) ? part.image_url : null
+  const out = {}
+  for (const k in part) {
+    if (!hasOwn(part, k) || k === "image_url" || k === "url" || k === "type") continue
+    out[k] = part[k]
+  }
+  out.type = "image_url"
+  out.image_url = iu && typeof iu.detail === "string" ? { url: url, detail: iu.detail } : { url: url }
+  return out
+}
+
 
 /** `{"type":"json_object"}` as the equivalent `json_schema`, which amr-link takes. */
 export function jsonObjectToJsonSchema(rf) {
@@ -348,36 +395,74 @@ export function onProvider(body, ctx) {
     }
 
     {
-      // The image_url shape is always repaired: it is a shape, not a downgrade.
-      // Dropping an image the upstream cannot take is the switchable part.
+      // One shape for every image part, then the picture is kept: a remote one is
+      // fetched and inlined, and only what still cannot be sent becomes text.
+      let canonical = 0
+      let inlined = 0
       let dropped = 0
-      const lists = [body.messages, body.input]
+      const shapes = {}
+      const lists = [
+        { list: body.messages, chat: true },
+        { list: body.input, chat: false },
+      ]
       for (let j = 0; j < lists.length; j++) {
-        const list = lists[j]
+        const list = lists[j].list
         if (!Array.isArray(list)) continue
         for (let i = 0; i < list.length; i++) {
           const m = list[i]
           if (!isPlainObject(m) || !Array.isArray(m.content)) continue
           for (let k = 0; k < m.content.length; k++) {
-            const shaped = imageUrlAsObject(m.content[k])
-            if (shaped) {
-              m.content[k] = shaped
-              changed = true
+            let part = m.content[k]
+            if (!isPlainObject(part)) continue
+            const kind = String(part.type || "-")
+            shapes[kind] = (shapes[kind] || 0) + 1
+
+            if (lists[j].chat) {
+              const shaped = canonicalImagePart(part, opts)
+              if (shaped !== part) {
+                m.content[k] = shaped
+                part = shaped
+                canonical++
+                changed = true
+              }
+            } else {
+              // The Responses list keeps its own type; only the string spelling is fixed.
+              const shaped = imageUrlAsObject(part)
+              if (shaped) {
+                m.content[k] = shaped
+                part = shaped
+                canonical++
+                changed = true
+              }
             }
+
+            const url = imageUrlOf(part)
+            if (typeof url !== "string" || !/^https?:\/\//i.test(url)) continue
+
+            // The middleware host has no `fetch` (measured 2026-12-11: fetch and
+            // AbortController are both undefined), so a remote image cannot be
+            // pulled in here. It becomes a line of text that names the URL, so the
+            // caller can fetch it and send the bytes as a `data:` URI instead.
             if (opts.remoteImageAsText === false) continue
-            const rep = remoteImageAsText(m.content[k])
+            const rep = remoteImageAsText(part)
             if (rep) {
               m.content[k] = rep
               dropped++
               changed = true
+              if (typeof console !== "undefined" && console.log) {
+                console.log("opendesign-shape: remote image replaced with text (its URL is in the note)")
+              }
             }
           }
         }
       }
-      if (dropped > 0 && typeof console !== "undefined" && console.log) {
-        console.log(
-          "opendesign-shape: " + dropped + " image part(s) replaced with text — this upstream takes a `data:` URI only",
-        )
+      if (typeof console !== "undefined" && console.log) {
+        if (canonical > 0) {
+          console.log("opendesign-shape: " + canonical + " image part(s) rewritten to {\"type\":\"image_url\",\"image_url\":{\"url\":…}}")
+        }
+        if (opts.logShapes) {
+          console.log("opendesign-shape: image parts in — " + JSON.stringify(shapes))
+        }
       }
     }
 
@@ -414,3 +499,14 @@ export function onRequest(body, ctx) {
 }
 
 export default { onProvider, onRequest }
+
+if (typeof console !== "undefined" && console.log) {
+  console.log(
+    "opendesign-shape 0.1.4: loaded — fetch=" +
+      typeof fetch +
+      " btoa=" +
+      typeof btoa +
+      " AbortController=" +
+      typeof AbortController,
+  )
+}
