@@ -6,6 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-11
+
+### Fixed
+
+- A chat-completions image part whose `image_url` is a **bare string** is
+  rewritten to the object the upstream wants:
+
+  ```json
+  {"type":"image_url","image_url":"data:image/png;base64,…"}   -> 400 upstream_error
+  {"type":"image_url","image_url":{"url":"data:image/png;base64,…"}} -> 200
+  ```
+
+  This is the one the drawing agents trip. Measured 2026-12-11: a valid `data:`
+  URI is still refused when it arrives in the string spelling, so the picture
+  is dropped from the turn even though the payload is fine. `input_image` in
+  the Responses spelling wants the string and is left alone — verified 200 either
+  way, so the repair keys on the part's `type`, not on which list it sits in.
+
+  Confirmed against a real failure (request id `599b3ff3-…`): Antigravity replays
+  a conversation whose screenshots are sent as `image_url` strings, so every turn
+  after a screenshot failed with the bodyless 400 while the same conversation
+  worked before the screenshot was taken.
+
 ## [0.1.2] - 2026-12-11
 
 ### Added
@@ -56,7 +79,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Test suite (20 cases) covering each repaired shape, provider isolation,
   every switch, and idempotence.
 
-[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/pcc-258/magpie-middleware-opendesign-shape/releases/tag/v0.1.0

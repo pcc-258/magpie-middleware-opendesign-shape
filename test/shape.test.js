@@ -8,6 +8,7 @@ import {
   objectTopLevel,
   onProvider,
   optionsOf,
+  imageUrlAsObject,
   imageUrlOf,
   remoteImageAsText,
   repairTools,
@@ -228,4 +229,30 @@ test("remoteImageAsText can be turned off", () => {
   const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/a.png" } }] }] }
   // turn the content repair off too: an image-only content would otherwise get a space
   assert.equal(onProvider(body, { ...CTX, options: { remoteImageAsText: false, fillEmptyContent: false } }), undefined)
+})
+
+test("a chat image_url given as a bare string becomes an object", () => {
+  const out = imageUrlAsObject({ type: "image_url", image_url: "data:image/png;base64,AA" })
+  assert.deepEqual(out.image_url, { url: "data:image/png;base64,AA" })
+  // already the right shape, and the Responses spelling, are left alone
+  assert.equal(imageUrlAsObject({ type: "image_url", image_url: { url: "data:x" } }), null)
+  assert.equal(imageUrlAsObject({ type: "input_image", image_url: "data:x" }), null)
+  assert.equal(imageUrlAsObject({ type: "text", text: "hi" }), null)
+})
+
+test("a data: URI in the string spelling survives the repair intact", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo="
+  const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: png }] }] }
+  const fixed = onProvider(body, CTX)
+  assert.ok(fixed, "repaired")
+  assert.deepEqual(fixed.messages[0].content[0].image_url, { url: png })
+  assert.equal(fixed.messages[0].content[0].type, "image_url", "still an image, not dropped")
+})
+
+test("a remote image in the string spelling becomes text, not an object", () => {
+  const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: "https://x/a.png" }] }] }
+  const fixed = onProvider(body, CTX)
+  assert.ok(fixed)
+  assert.equal(fixed.messages[0].content[0].type, "text")
+  assert.match(fixed.messages[0].content[0].text, /omitted/)
 })

@@ -267,6 +267,26 @@ export function remoteImageAsText(part) {
   }
 }
 
+/**
+ * A chat-completions image part whose `image_url` is a bare string, as an object.
+ *
+ * The upstream wants `{"type":"image_url","image_url":{"url":"…"}}` and answers
+ * a bare string with the bodyless 400 — even when the string is a valid `data:`
+ * URI. (`{"type":"input_image","image_url":"…"}` is the Responses spelling, where
+ * the string is right, so its type is left alone.) Measured 2026-12-11.
+ */
+export function imageUrlAsObject(part) {
+  if (!isPlainObject(part) || part.type !== "image_url") return null
+  const iu = part.image_url
+  if (typeof iu !== "string") return null
+  const out = {}
+  for (const k in part) {
+    if (hasOwn(part, k)) out[k] = part[k]
+  }
+  out.image_url = { url: iu }
+  return out
+}
+
 /** `{"type":"json_object"}` as the equivalent `json_schema`, which amr-link takes. */
 export function jsonObjectToJsonSchema(rf) {
   if (!isPlainObject(rf) || rf.type !== "json_object") return null
@@ -327,7 +347,9 @@ export function onProvider(body, ctx) {
       }
     }
 
-    if (opts.remoteImageAsText !== false) {
+    {
+      // The image_url shape is always repaired: it is a shape, not a downgrade.
+      // Dropping an image the upstream cannot take is the switchable part.
       let dropped = 0
       const lists = [body.messages, body.input]
       for (let j = 0; j < lists.length; j++) {
@@ -337,6 +359,12 @@ export function onProvider(body, ctx) {
           const m = list[i]
           if (!isPlainObject(m) || !Array.isArray(m.content)) continue
           for (let k = 0; k < m.content.length; k++) {
+            const shaped = imageUrlAsObject(m.content[k])
+            if (shaped) {
+              m.content[k] = shaped
+              changed = true
+            }
+            if (opts.remoteImageAsText === false) continue
             const rep = remoteImageAsText(m.content[k])
             if (rep) {
               m.content[k] = rep

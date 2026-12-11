@@ -39,6 +39,7 @@ Measured against `amr-link`. An upper-case `type` is refused at **any depth**, n
 | two tools sharing a name | 400 `upstream_error` | the first tool keeps the name, later ones are dropped |
 | a tool with no name | 400 `upstream_error` | dropped |
 | `response_format: {"type":"json_object"}` | 400 `upstream_error` | the equivalent `json_schema`, which `amr-link` takes |
+| `{"type":"image_url","image_url":"data:…"}` — `image_url` as a bare string | 400 `upstream_error` | `{"type":"image_url","image_url":{"url":"data:…"}}` |
 | a message whose `content` holds no text at all (`[]`, `""`, only empty text parts) | 400 (with a code) | `content` gets a single space — a tool's own answer is left empty, since it may be |
 
 > **Note on missing `parameters`.** Reproduced as a 400 when this middleware was written, and accepted by `amr-link` when re-measured on 2026-12-11 — the upstream widened it without a release note or changelog entry. The repair stays as a safety net in case that is walked back; it costs nothing on a body the upstream already takes.
@@ -61,7 +62,7 @@ magpie plugin options opendesign-shape '{"providers": ["opendesign"], "fillEmpty
 | `uniqueToolNames` | `true` | Drop tools that repeat a name already taken, and tools with no name. |
 | `jsonObjectToJsonSchema` | `true` | Rewrite `response_format: json_object` as the equivalent `json_schema`. |
 | `fillEmptyContent` | `true` | Give a message with no text a single space. A tool's answer is never touched. |
-| `remoteImageAsText` | `true` | Replace an image the upstream cannot take (anything but a `data:` URI) with a line of text, instead of failing the whole turn. |
+| `remoteImageAsText` | `true` | Replace an image the upstream cannot take (anything but a `data:` URI) with a line of text, instead of failing the whole turn. The `image_url` shape itself is always repaired, since that is not a downgrade. |
 
 Each switch is independent; turning one off leaves the others working.
 
