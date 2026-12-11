@@ -538,9 +538,13 @@ export function onRequest(body, ctx) {
 
 export default { onProvider, onRequest }
 
+// The version is not repeated here: a copy of it drifted from package.json once
+// (the log still said 0.1.4 after the package moved to 0.1.5), and a line that
+// lies about which build is loaded is worse than a line that says less. What the
+// host cannot be asked, this says instead: which globals this build actually got.
 if (typeof console !== "undefined" && console.log) {
   console.log(
-    "opendesign-shape 0.1.4: loaded — fetch=" +
+    "opendesign-shape: loaded — fetch=" +
       typeof fetch +
       " btoa=" +
       typeof btoa +
