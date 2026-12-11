@@ -14,7 +14,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/shape.test.js test/remote-image.test.js test/host-limits.test.js"
   },
   "keywords": [
     "magpie",

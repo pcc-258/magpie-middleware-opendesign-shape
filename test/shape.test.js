@@ -4,7 +4,6 @@ import test from "node:test"
 import {
   fillEmptyContent,
   jsonObjectToJsonSchema,
-  canonicalImagePart,
   lowerTypeWords,
   objectTopLevel,
   onProvider,
@@ -74,17 +73,56 @@ test("an already valid schema keeps its reference", () => {
   assert.equal(objectTopLevel(schema), schema)
 })
 
-test("two tools sharing a name keep the first only", () => {
+test("two tools sharing a name are both kept, the second under a free name", () => {
   const r = repairTools([tool("p", OK), tool("p", OK)], optionsOf(CTX))
-  assert.equal(r.tools.length, 1)
+  // A tool is never thrown away over its name: dropping one loses a whole
+  // server's capability with no notice, and the upstream takes the pair fine
+  // once the names differ (measured 2026-12-11: p + p is a 400, p + p_2 is a 200).
+  assert.equal(r.tools.length, 2, "both tools survive")
   assert.equal(r.tools[0].function.name, "p")
+  assert.equal(r.tools[1].function.name, "p_2")
   assert.equal(r.changed, true)
+  assert.equal(r.renamed, 1)
+  assert.equal(r.dropped, 0, "nothing was dropped")
 })
 
-test("a tool with no name is dropped", () => {
+test("three tools of one name get p, p_2 and p_3", () => {
+  const r = repairTools([tool("p", OK), tool("p", OK), tool("p", OK)], optionsOf(CTX))
+  assert.deepEqual(r.tools.map((t) => t.function.name), ["p", "p_2", "p_3"])
+  assert.equal(r.dropped, 0)
+})
+
+test("the renamed tool keeps everything else about it", () => {
+  const original = { type: "function", function: { name: "p", description: "runs things", parameters: { type: "object", properties: { x: { type: "string" } } } } }
+  const r = repairTools([tool("p", OK), original], optionsOf(CTX))
+  const kept = r.tools[1]
+  assert.equal(kept.function.name, "p_2")
+  assert.equal(kept.function.description, "runs things", "the description survives")
+  assert.deepEqual(kept.function.parameters, original.function.parameters, "the schema survives")
+})
+
+test("a tool with no name is dropped, since nothing could call it", () => {
   const r = repairTools([tool("", OK), { type: "function", function: { description: "x" } }, tool("ok", OK)], optionsOf(CTX))
   assert.equal(r.tools.length, 1)
   assert.equal(r.tools[0].function.name, "ok")
+  // and the drop is reported, so a caller can see it happened
+  assert.equal(r.dropped, 2)
+})
+
+test("when every tool is refused, the body carries an empty list, not a missing key", () => {
+  // An empty list answers 200 (measured 2026-12-11) and says "there are no
+  // tools"; a deleted key says "the caller sent none", which is a different
+  // statement about a request that did carry them.
+  const body = { model: "m", messages: [{ role: "user", content: "hi" }], tools: [tool("", OK)] }
+  const fixed = onProvider(body, CTX)
+  assert.ok(fixed, "repaired")
+  assert.ok(Array.isArray(fixed.tools), "tools is still a list")
+  assert.equal(fixed.tools.length, 0)
+})
+
+test("a body with no tools at all is left alone", () => {
+  const body = { model: "m", messages: [{ role: "user", content: "hi" }] }
+  assert.equal(onProvider(body, CTX), undefined)
 })
 
 test("tools that all have the right shape keep their reference", () => {
@@ -139,8 +177,10 @@ test("the shapes a real agent sends are repaired end to end", () => {
   assert.equal(fixed.messages[1].content, "hi")
   assert.deepEqual(
     fixed.tools.map((t) => t.function.name),
-    ["a", "b", "c"],
+    // the duplicate `a` is kept as `a_2`, not thrown away; only the nameless one goes
+    ["a", "a_2", "b", "c"],
   )
+  assert.equal(fixed.tools.length, 4, "no tool was lost to the duplicate name")
   for (const t of fixed.tools) {
     assert.equal(t.function.parameters.type, "object")
     assert.equal(typeof t.function.parameters.properties, "object")
@@ -260,6 +300,7 @@ test("a remote image in the string spelling becomes text, not an object", () => 
 
 // --- 0.1.4: every image spelling lands on the one shape the upstream takes ---
 
+const { canonicalImagePart } = await import("../opendesign-shape.middleware.js")
 
 test("every image spelling becomes the one shape, and the picture is kept", () => {
   const png = "data:image/png;base64,iVBORw0KGgo="

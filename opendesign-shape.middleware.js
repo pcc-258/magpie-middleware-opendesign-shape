@@ -185,11 +185,12 @@ export function objectTopLevel(schema, opts) {
  */
 export function repairTools(tools, opts) {
   const o = opts || DEFAULTS
-  if (!Array.isArray(tools)) return { tools: tools, changed: false, dropped: 0 }
+  if (!Array.isArray(tools)) return { tools: tools, changed: false, dropped: 0, renamed: 0 }
   const out = []
   const seen = {}
   let changed = false
   let dropped = 0
+  let renamed = 0
   for (let i = 0; i < tools.length; i++) {
     const t = tools[i]
     if (!isPlainObject(t)) {
@@ -197,13 +198,30 @@ export function repairTools(tools, opts) {
       continue
     }
     const holder = isPlainObject(t.function) ? t.function : t
-    const name = holder.name
+    let name = holder.name
     if (typeof name !== "string" || name === "") {
+      // The upstream refuses a nameless tool with a named error
+      // (invalid_tool_name), so this one is not silently worth keeping: a tool
+      // with no name cannot be called by anything.
       dropped++
       continue
     }
     if (o.uniqueToolNames !== false) {
       if (hasOwn(seen, name)) {
+        // A second tool of one name is refused, but the tool itself is not the
+        // problem — the name is. Keep it under a free name instead of throwing
+        // a tool away: a caller that registered two servers both exposing
+        // `run` loses one whole server's capability otherwise, with no notice.
+        // Measured 2026-12-11: the same two tools as `a` and `a_2` answer 200.
+        const free = freeName(name, seen)
+        if (free) {
+          const next = isPlainObject(t.function) ? { ...t, function: { ...t.function, name: free } } : { ...t, name: free }
+          seen[free] = 1
+          out.push(next)
+          changed = true
+          renamed++
+          continue
+        }
         dropped++
         continue
       }
@@ -228,9 +246,26 @@ export function repairTools(tools, opts) {
     out.push(t)
   }
   if (dropped > 0) changed = true
-  if (out.length === 0) return { tools: undefined, changed: tools.length > 0, dropped: dropped }
+  if (out.length === 0) return { tools: undefined, changed: tools.length > 0, dropped: dropped, renamed: renamed }
   if (out.length !== tools.length) changed = true
-  return { tools: changed ? out : tools, changed: changed, dropped: dropped }
+  return { tools: changed ? out : tools, changed: changed, dropped: dropped, renamed: renamed }
+}
+
+/**
+ * A name free among `seen`, close enough to the one that collided that a model
+ * can still tell the two apart: `run`, then `run_2`, `run_3`, …
+ *
+ * `null` when nothing is free within 99 tries — that many tools of one name is
+ * a caller bug, not something to paper over with a strange name.
+ */
+function freeName(name, seen) {
+  for (let n = 2; n <= 99; n++) {
+    const candidate = name + "_" + n
+    // the upstream's own tool-name rule (48 chars, no odd characters at the edges)
+    if (candidate.length > 48) return null
+    if (!hasOwn(seen, candidate)) return candidate
+  }
+  return null
 }
 
 /**
@@ -378,7 +413,10 @@ export function onProvider(body, ctx) {
     if (Array.isArray(body.tools)) {
       const r = repairTools(body.tools, opts)
       if (r.tools === undefined) {
-        delete body.tools
+        // Every tool was refused. An empty list is what the upstream takes here
+        // (measured: `"tools":[]` answers 200) and it says "there are no tools"
+        // rather than "this key is absent" — so the caller's intent survives.
+        body.tools = []
         changed = true
       } else if (r.changed) {
         body.tools = r.tools

@@ -8,6 +8,49 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.1.4] - 2026-12-11
 
+### Changed
+
+- **A tool is never thrown away over its name.** Two tools of one name used to
+  mean the second was dropped. It is now kept under a free name (`run`, then
+  `run_2`, `run_3`), because dropping a tool silently removes a whole server's
+  capability from the turn.
+
+  | tools in | before | now |
+  |---|---|---|
+  | `[a, a]` | `[a]` (one lost) | `[a, a_2]` |
+  | `[a, a, a]` | `[a]` | `[a, a_2, a_3]` |
+
+  The rename keeps the description and the argument schema, so the model still
+  sees the same tool under a different name; it is capped at 48 characters, the
+  upstream's own limit, and at 99 tries before giving up with a drop that is
+  reported in `dropped`.
+
+  Measured 2026-12-11: `a`+`a` is a 400, `a`+`a_2` is a 200 — so the name was
+  the problem, not the tool. The only tool still dropped is one with **no name
+  at all**, which nothing could call; the upstream refuses it with a named error
+  (`invalid_tool_name`).
+
+- **An emptied tool list is sent as `[]`, not as a removed key.** When every
+  tool was refused the field used to be deleted, which says "the caller sent no
+  `tools`" instead of "the caller's tools were all refused". An empty list answers
+  200 (measured 2026-12-11).
+
+### Added
+
+- **`test/host-limits.test.js` pins what a middleware actually reaches, measured through the gateway.** The host bundle contains a key check (`"context hook changed client tools, model or streaming"`) that reads as if a hook may not touch `tools`. It belongs to the provider plugin's `gateway.onRequest` path, not to `magpie.middleware` — reading the source alone gave the wrong answer.
+
+  The same body, both paths, measured 2026-12-11 against magpie 0.2.20:
+
+  | path | `tools: [a, a]` |
+  |---|---|
+  | `POST amr-link` directly | 400 `upstream_error` |
+  | `POST` through the gateway (this middleware) | **200** |
+
+  So both halves of this package reach the upstream on the gateway path — the image repair and the tool repair. The gateway cases in that file skip when nothing is listening on `127.0.0.1:3425`, so a checkout without magpie running still tests green; when magpie *is* running they assert the round trip rather than the returned object.
+
+- A test suite for the image path, with `fetch` mocked, and mutation checks that
+  the suite fails when the behaviour regresses.
+
 ### Fixed
 
 - **Every image spelling now lands on the one shape the upstream takes** — not
@@ -46,6 +89,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `logShapes`: one log line per request that carried images, naming the part
   types that came in. Off by default.
+
+- **A test suite for the image path, with `fetch` mocked.** `test/remote-image.test.js`
+  covers the shapes that decide the turn, both halves of the repair, and the
+  regression that started it (a chat turn replaying an 845-token screenshot).
+
+  Why mocked: the middleware never fetches (see *Known limit*), so a test that
+  wants to see a remote image must control that itself. Each case fixes
+  `globalThis.fetch` and restores it afterwards, so nothing in the suite touches
+  the network — one test asserts exactly that, by failing if `fetch` is called at
+  all.
+
+  The suite is written to fail when the behaviour regresses, not merely to pass.
+  Verified by mutation on 2026-12-11 (47 tests; each mutant breaks one behaviour
+  and the count is how many tests noticed):
+
+  | mutation | tests that went red |
+  |---|---|
+  | `canonicalImagePart` returns the part unchanged | 5 |
+  | every image is downgraded to text | 7 |
+  | `remoteImageAsText` loses the URL it dropped | 2 |
+
+  That second mutation is the important one: a silent text downgrade is what
+  "the picture quietly disappeared" looks like, so `remoteImageAsText:false` is
+  asserted to leave the part an image with the caller's URL intact.
+
+- `npm test` runs every test file explicitly (`test/shape.test.js` and
+  `test/remote-image.test.js`). `node --test` alone skips them, because both
+  files use top-level `await` and the runner's directory discovery does not
+  follow that.
 
 ## [0.1.3] - 2026-12-11
 
